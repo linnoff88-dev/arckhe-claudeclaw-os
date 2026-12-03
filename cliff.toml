@@ -32,7 +32,7 @@ filter_unconventional = true
 split_commits = false
 # Link "(#123)" PR references to the upstream repo.
 commit_preprocessors = [
-  { pattern = '\(#(\d+)\)', replace = "([#${1}](https://github.com/earlyaidopters/claudeclaw-os/pull/${1}))" },
+  { pattern = '\(#(\d+)\)', replace = "([#${1}](https://github.com/earlyaidopters/arckhe-claudeclaw-os/pull/${1}))" },
 ]
 commit_parsers = [
   { message = "^feat", group = "Features" },

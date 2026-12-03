@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warroom Mcp Policy — ARCKHÉ AI</title>
+<link rel="icon" href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/capa/favicon.ico" type="image/x-icon">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Sora,'Segoe UI',system-ui,sans-serif;background:#0a0a14;color:#e8e6e0;min-height:100vh;line-height:1.6}
+.hero{background:radial-gradient(ellipse at 30% 20%,#1a1a2e 0%,#0a0a14 70%);padding:2.5rem 1.5rem;text-align:center;border-bottom:1px solid #26263a}
+.hero h1{font-size:2rem;background:linear-gradient(135deg,#6C67BD,#697B93);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hero p{color:#AA85B1;margin:.5rem auto;max-width:700px}
+.wrap{max-width:820px;margin:0 auto;padding:2rem 1.5rem}
+.wrap h2{color:#6C67BD;font-size:1.25rem;margin:1.5rem 0 .8rem;border-bottom:1px solid #26263a;padding-bottom:.4rem}
+.wrap h3{color:#AA85B1;font-size:1.05rem;margin:1rem 0 .5rem}
+.wrap p{margin:.8rem 0}
+.wrap strong{color:#AA85B1}
+pre{background:#14141f;border:1px solid #26263a;border-radius:8px;padding:1rem;overflow-x:auto;margin:1rem 0;font-size:.85rem;color:#d8b4fe}
+code{background:#1a1a2e;padding:.1rem .3rem;border-radius:4px;color:#AA85B1;font-size:.9em}
+table{width:100%;border-collapse:collapse;margin:1rem 0;font-size:.88rem}
+th{background:#14141f;color:#6C67BD;text-align:left;padding:.6rem;border:1px solid #26263a}
+td{padding:.6rem;border:1px solid #26263a;color:#c7c2d0}
+.wrap ul,.wrap ol{margin:.8rem 0 .8rem 1.2rem}
+.wrap li{margin:.4rem 0}
+.wrap a{color:#697B93}
+.nav{display:flex;gap:.8rem;justify-content:center;flex-wrap:wrap;padding:1rem}
+.nav a{color:#697B93;text-decoration:none;padding:.5rem 1rem;border:1px solid #26263a;border-radius:8px}
+.nav a:hover{border-color:#6C67BD;color:#6C67BD}
+.rodape{text-align:center;padding:2rem;color:#6b6880;font-size:.85rem}
+.rodape a{color:#697B93}
+</style>
+</head>
+<body>
+<div class="hero"><h1>Warroom Mcp Policy</h1><p>ARCKHÉ AI</p></div>
+<div class="nav"><a href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/">Início</a><a href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/prompts/">Prompts</a><a href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/docs/">Docs</a></div>
+<div class="wrap">
+<p>The text war room runs each agent's SDK call with a <strong>default-deny</strong> posture for side-effect tools. If your agent isn't on the per-agent allowlist below, it can only do read-only work (Read, Glob, Grep, WebSearch, WebFetch, TodoWrite). Bash, Write, Edit, Skill, and every MCP server require explicit opt-in.</p>
+<p>This is enforced by <code>src/warroom-tool-policy.ts</code>, which sets <code>allowedTools</code> and <code>disallowedTools</code> on every war-room <code>query()</code> call in <code>src/warroom-text-orchestrator.ts</code>. <code>permissionMode: 'default'</code> (NOT bypass) so the SDK's permission machinery still applies.</p>
+<h2>Always-allowed (read-only built-ins)</h2>
+<p>Every agent gets these regardless of opt-in:</p>
+<ul>
+<li><code>Read</code> — read files inside cwd</li>
+<li><code>Glob</code> — file path glob</li>
+<li><code>Grep</code> — search file contents</li>
+<li><code>WebSearch</code> — search the web (returns links + snippets)</li>
+<li><code>WebFetch</code> — fetch a URL and read the response</li>
+<li><code>TodoWrite</code> — UI-only, no side effects</li>
+</ul>
+<h2>Always-denied (side-effect built-ins)</h2>
+<p>Listed in <code>disallowedTools</code> for every war-room call unless the agent's opt-in list explicitly grants them:</p>
+<ul>
+<li><code>Bash</code> — shell access</li>
+<li><code>Write</code> — file write</li>
+<li><code>Edit</code> — file edit</li>
+<li><code>NotebookEdit</code> — Jupyter notebook edits</li>
+<li><code>ExitPlanMode</code> — plan-mode escape</li>
+<li><code>Skill</code> — skill invocation (transitive access to anything the skill does)</li>
+</ul>
+<h2>Default per-agent opt-ins</h2>
+<p>These ship in <code>DEFAULT_AGENT_ALLOWLISTS</code> (override via <code>agent.yaml</code>):</p>
+<table>
+<tr><th>Agent</th><th>Default opt-ins</th><th>Why</th></tr>
+<tr><th>`main`</th><th>none</th><th>Host triages, doesn&#x27;t usually do work directly</th></tr>
+<tr><th>`ops`</th><th>`Bash`, `Skill`</th><th>Calendar (gcal.py), gmail skill</th></tr>
+<tr><th>`comms`</th><th>`Bash`, `Skill`</th><th>gmail/slack skills, occasional script</th></tr>
+<tr><th>`content`</th><th>`Skill`, `Write`</th><th>linkedin-post skill, drafts to `outputs/`</th></tr>
+<tr><th>`research`</th><th>none</th><th>WebSearch (already in safe set) covers normal flow</th></tr>
+</table>
+<p><code>Skill</code> is on the side-effect list because skills can do anything (browser, files, APIs). When an agent is opted into <code>Skill</code>, every skill they invoke is logged to <code>audit_log</code> so you can see which skills ran.</p>
+<h2>Per-agent override via `agent.yaml`</h2>
+<p>Set <code>warroom_tools:</code> in <code>agents/<id>/agent.yaml</code>:</p>
+<pre>
+warroom_tools:
+  - Bash
+  - Write
+  - Skill
+  - mcp:gmail        # opt-in to specific MCP servers, prefix with mcp:
+  - mcp:google-calendar
+</pre>
+<p>Tokens that start with <code>mcp:</code> are mapped to MCP server names. Tokens without that prefix are SDK tool names (case-sensitive).</p>
+<h2>MCP servers</h2>
+<p>By default, <strong>no MCP servers</strong> are exposed to war-room agents. To opt an agent into an MCP server, list it in <code>warroom_tools</code> with the <code>mcp:</code> prefix. The MCP server still has to be configured globally (in user / project Claude Code settings) — <code>warroom_tools</code> only allows access; it doesn't create the connection.</p>
+<h2>What this closes</h2>
+<p>This policy was added to address three Codex-flagged compounding bypass paths in the original war-room implementation:</p>
+<p>1. <code>permissionMode: 'bypassPermissions'</code> + <code>allowDangerouslySkipPermissions: true</code> skipped the SDK's permission UI entirely. Now: <code>permissionMode: 'default'</code>, no bypass.</p>
+<p>2. <code>loadMcpServers()</code> was called without an allowlist, loading every user/project MCP into the war-room session. Now: <code>filterMcpServers()</code> drops anything not on the per-agent allowlist.</p>
+<p>3. No <code>allowedTools</code>/<code>disallowedTools</code> policy meant Bash, Write, etc. fired freely. Now: read-only built-ins always allowed; side-effect built-ins always denied unless opted-in.</p>
+<p>Combined with the per-meeting tool budget (8 calls per turn) and the audit log, an agent can no longer silently drive your browser, write files outside its lane, or fan out unbounded tool work in a single turn.</p>
+<h2>Per-turn tool budget</h2>
+<p>Each war-room agent turn caps at <strong>8 tool calls</strong>. Past that the orchestrator emits a <code>system_note</code>, aborts the SDK subprocess, and the agent has to finalize with text. Strip still shows the calls that did fire.</p>
+<p>This sits below the per-agent SDK <code>maxTurns</code> cap (8 specialist / 10 main) so it kicks in earlier on tool-heavy paths and prevents runaway loops.</p>
+<h2>Audit log</h2>
+<p>Every tool call from a war-room turn writes a row to <code>audit_log</code>:</p>
+<pre>
+SELECT datetime(created_at, &#x27;unixepoch&#x27;, &#x27;localtime&#x27;),
+       agent_id, action, substr(detail, 1, 80)
+FROM audit_log
+WHERE action = &#x27;tool_call&#x27;
+ORDER BY created_at DESC LIMIT 20;
+</pre>
+<p>Use this for incident reconstruction: "what did Ops actually do during that 2pm war room?"</p>
+</div>
+<div class="rodape">ARCKHÉ AI · <a href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/">arckhe-claudeclaw-os</a></div>
+</body>
+</html>

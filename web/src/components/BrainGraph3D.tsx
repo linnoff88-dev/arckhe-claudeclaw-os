@@ -847,7 +847,7 @@ export function BrainGraph3D({ entries, agentFilter, agentColors, blurOn }: Prop
     let disposed = false;
     let rafId = 0;
     const start = performance.now();
-    // Idle blend tracks a smooth 0..1 weight so the cinematic drift
+    // Idle blend tracks a smooth 0..1 weight so the carckhetic drift
     // fades in/out instead of cutting on/off when the user grabs the
     // brain or lets it go.
     let idleWeight = 0;
@@ -855,7 +855,7 @@ export function BrainGraph3D({ entries, agentFilter, agentColors, blurOn }: Prop
       rafId = requestAnimationFrame(animate);
       const t = (performance.now() - start) / 1000;
 
-      // Cinematic idle drift. Two non-resonant rotation rates give the
+      // Carckhetic idle drift. Two non-resonant rotation rates give the
       // brain a Lissajous-style path that never quite repeats. Subtle
       // X tilt + Y spin reads as if the camera is gently orbiting.
       // Fades in over ~1s of inactivity, fades out the moment the user

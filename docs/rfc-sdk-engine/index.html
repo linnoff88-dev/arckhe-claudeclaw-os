@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rfc Sdk Engine — ARCKHÉ AI</title>
+<link rel="icon" href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/capa/favicon.ico" type="image/x-icon">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Sora,'Segoe UI',system-ui,sans-serif;background:#0a0a14;color:#e8e6e0;min-height:100vh;line-height:1.6}
+.hero{background:radial-gradient(ellipse at 30% 20%,#1a1a2e 0%,#0a0a14 70%);padding:2.5rem 1.5rem;text-align:center;border-bottom:1px solid #26263a}
+.hero h1{font-size:2rem;background:linear-gradient(135deg,#6C67BD,#697B93);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hero p{color:#AA85B1;margin:.5rem auto;max-width:700px}
+.wrap{max-width:820px;margin:0 auto;padding:2rem 1.5rem}
+.wrap h2{color:#6C67BD;font-size:1.25rem;margin:1.5rem 0 .8rem;border-bottom:1px solid #26263a;padding-bottom:.4rem}
+.wrap h3{color:#AA85B1;font-size:1.05rem;margin:1rem 0 .5rem}
+.wrap p{margin:.8rem 0}
+.wrap strong{color:#AA85B1}
+pre{background:#14141f;border:1px solid #26263a;border-radius:8px;padding:1rem;overflow-x:auto;margin:1rem 0;font-size:.85rem;color:#d8b4fe}
+code{background:#1a1a2e;padding:.1rem .3rem;border-radius:4px;color:#AA85B1;font-size:.9em}
+table{width:100%;border-collapse:collapse;margin:1rem 0;font-size:.88rem}
+th{background:#14141f;color:#6C67BD;text-align:left;padding:.6rem;border:1px solid #26263a}
+td{padding:.6rem;border:1px solid #26263a;color:#c7c2d0}
+.wrap ul,.wrap ol{margin:.8rem 0 .8rem 1.2rem}
+.wrap li{margin:.4rem 0}
+.wrap a{color:#697B93}
+.nav{display:flex;gap:.8rem;justify-content:center;flex-wrap:wrap;padding:1rem}
+.nav a{color:#697B93;text-decoration:none;padding:.5rem 1rem;border:1px solid #26263a;border-radius:8px}
+.nav a:hover{border-color:#6C67BD;color:#6C67BD}
+.rodape{text-align:center;padding:2rem;color:#6b6880;font-size:.85rem}
+.rodape a{color:#697B93}
+</style>
+</head>
+<body>
+<div class="hero"><h1>Rfc Sdk Engine</h1><p>ARCKHÉ AI</p></div>
+<div class="nav"><a href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/">Início</a><a href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/prompts/">Prompts</a><a href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/docs/">Docs</a></div>
+<div class="wrap">
+<h2>Status</h2>
+<p>Implemented for current provider paths. Future direct Anthropic SDK backend remains a follow-up.</p>
+<h2>Summary</h2>
+<p>ClaudeClaw now routes provider invocation through <code>src/agent-engine/</code>: one turn in,</p>
+<p>normalized events out. The shipped engine seam localizes the current Claude Agent SDK</p>
+<p>path and all ACP provider paths behind adapters:</p>
+<ul>
+<li><code>ClaudeSdkEngineAdapter</code> wraps <code>@anthropic-ai/claude-agent-sdk</code>.</li>
+<li><code>AcpEngineAdapter</code> wraps OpenCode, Gemini CLI, Codex via <code>codex-acp</code>, and custom ACP commands.</li>
+<li><code>EngineFactory</code> selects the adapter from <code>ProviderConfig</code>.</li>
+<li><code>runAgent()</code> and <code>runAgentWithRetry()</code> remain compatibility wrappers over the engine.</li>
+</ul>
+<p>The first implementation does <strong>not</strong> replace Claude Code's subprocess model. It creates</p>
+<p>the provider seam needed to add a future direct <code>@anthropic-ai/sdk</code> backend without</p>
+<p>touching Telegram, dashboard, scheduler, mission, war-room, voice, or memory ingestion</p>
+<p>callers.</p>
+<p>The older direct-SDK design notes below are retained as future-backend context.</p>
+<h2>Implemented Interface</h2>
+<p>The current public engine shape lives in <code>src/agent-engine/types.ts</code>:</p>
+<pre>
+export interface AgentEngine {
+  invoke(input: AgentTurnInput): AsyncIterable&lt;AgentEngineEvent&gt;;
+}
+
+export interface AgentTurnInput {
+  prompt: string;
+  provider: ProviderConfig;
+  sessionId?: string;
+  cwd: string;
+  model?: string;
+  runtimeMode?: string;
+  thinkingMode?: string;
+  effort?: &#x27;low&#x27; | &#x27;medium&#x27; | &#x27;high&#x27; | &#x27;max&#x27;;
+  thinking?: { type: &#x27;adaptive&#x27; } | { type: &#x27;enabled&#x27;; budgetTokens?: number } | { type: &#x27;disabled&#x27; };
+  maxTurns?: number;
+  permissionMode?: &#x27;default&#x27; | &#x27;bypassPermissions&#x27; | string;
+  allowDangerouslySkipPermissions?: boolean;
+  allowedTools?: string[];
+  disallowedTools?: string[];
+  mcpServers?: Record&lt;string, McpStdioConfig&gt;;
+  abortController?: AbortController;
+  env?: Record&lt;string, string | undefined&gt;;
+  settingSources?: string[];
+  includePartialMessages?: boolean;
+}
+
+export type AgentEngineEvent =
+  | { type: &#x27;session&#x27;; sessionId: string }
+  | { type: &#x27;text_delta&#x27;; delta: string; accumulatedText: string }
+  | { type: &#x27;progress&#x27;; progress: AgentEngineProgressEvent }
+  | { type: &#x27;usage&#x27;; usage: AgentEngineUsage }
+  | { type: &#x27;compact&#x27;; preCompactTokens: number | null; trigger?: string }
+  | { type: &#x27;result&#x27;; text: string | null; usage: AgentEngineUsage | null }
+  | { type: &#x27;aborted&#x27;; text: string | null; sessionId?: string; usage: AgentEngineUsage | null }
+  | { type: &#x27;error&#x27;; error: unknown };
+</pre>
+<h2>Implemented Provider Flow</h2>
+<pre>
+runAgent / router / gate / warmup / voice bridge / memory ingestion / war-room turn
+    │
+    ▼
+EngineFactory.forProvider(provider)
+    │
+    ├── claude                 → ClaudeSdkEngineAdapter
+    └── opencode/gemini/codex/acp → AcpEngineAdapter
+    │
+    ▼
+AgentEngine.invoke(input)
+    │
+    ├── session      normalized provider session id
+    ├── text_delta   accumulated stream text
+    ├── progress     tool, plan, and task progress
+    ├── compact      Claude context compaction boundary
+    ├── usage        normalized token/cost accounting
+    ├── result       final text
+    └── aborted      cancellation result
+</pre>
+<p>ACP command resolution is centralized:</p>
+<ul>
+<li><code>opencode</code> -> <code>opencode acp</code></li>
+<li><code>gemini</code> -> <code>gemini --acp</code></li>
+<li><code>codex</code> -> <code>codex-acp</code></li>
+<li><code>acp</code> -> custom <code>command</code> plus <code>args</code></li>
+</ul>
+<p>The dashboard also exposes provider configuration through the engine seam:</p>
+<ul>
+<li><code>/api/providers/models</code> lists built-in model choices and accepts provider-specific custom model ids.</li>
+<li><code>/api/providers/runtime-options</code> probes ACP <code>session/configuration</code> by starting a no-prompt session and reading advertised <code>configOptions</code>.</li>
+<li>Thinking levels are saved as raw provider values, for example Codex <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>.</li>
+<li>Speed-like modes are shown only when they are actually speed options. ACP access/build/plan modes are not shown in Settings.</li>
+<li>ACP providers are run in full-access mode when they advertise a full-access mode, matching Claude Code's non-interactive <code>bypassPermissions</code> behavior.</li>
+<li>Codex defaults to <code>gpt-5.5</code> and uses the bundled <code>@zed-industries/codex-acp</code> adapter on the local <code>node_modules/.bin</code> PATH.</li>
+</ul>
+<p>The engine preserves provider-prefixed sessions through the existing <code>provider.ts</code></p>
+<p>helpers. Legacy unprefixed Claude sessions remain valid for Claude, while switching</p>
+<p>providers starts fresh for the new provider namespace.</p>
+<p>---</p>
+<h2>Motivation</h2>
+<h3>1. Subprocess overhead</h3>
+<p>Every <code>runAgent()</code> call today spawns a <code>claude</code> CLI subprocess. On a Mac Mini running</p>
+<p>24/7 with scheduled tasks (4x/day mailcheck, dashboard queries), the fork+exec cost</p>
+<p>adds 2-5 seconds of startup latency per turn. For quick interactions ("what time is my</p>
+<p>next meeting?"), this dominates total response time.</p>
+<h3>2. Per-call cost visibility</h3>
+<p>The current CLI engine reports token usage via the <code>result</code> event, but the numbers are</p>
+<p>cumulative across multi-step tool-use turns. The <code>lastCallInputTokens</code> /</p>
+<p><code>lastCallCacheRead</code> tracking in <code>agent.ts</code> is a workaround. With direct API access,</p>
+<p>each <code>messages.create()</code> call returns exact usage — no heuristics needed.</p>
+<h3>3. Tighter integration with ClaudeClaw internals</h3>
+<p>The CLI subprocess runs in its own process with its own environment. Passing secrets</p>
+<p>requires <code>env</code> injection (<code>sdkEnv</code> in <code>agent.ts:117-123</code>). Reading ClaudeClaw's SQLite</p>
+<p>database from within a tool requires the subprocess to know the DB path. With an</p>
+<p>in-process engine, tools can directly call <code>db.ts</code> functions.</p>
+<h3>4. Testability</h3>
+<p>The current <code>runAgent()</code> is essentially untestable without spawning real CLI processes.</p>
+<p>An <code>SdkEngine</code> backed by <code>@anthropic-ai/sdk</code> can be tested with a mock HTTP client,</p>
+<p>enabling unit tests for the tool execution loop, context management, and error handling.</p>
+<h3>5. Foundation for future features</h3>
+<p>Direct API access enables features that are hard or impossible with the CLI wrapper:</p>
+<ul>
+<li><strong>Streaming to Telegram</strong>: send partial responses as Claude generates them</li>
+<li><strong>Custom tool schemas</strong>: define ClaudeClaw-specific tools (e.g., <code>MemorySearch</code>,</li>
+</ul>
+<p><code>SendTelegram</code>) without MCP overhead</p>
+<ul>
+<li><strong>Multi-model routing</strong>: use Haiku for simple queries, Opus for complex ones,</li>
+</ul>
+<p>decided at runtime per-turn rather than per-session</p>
+<ul>
+<li><strong>Prompt caching control</strong>: explicit cache_control breakpoints for system prompts</li>
+</ul>
+<p>---</p>
+<h2>Current Implemented Architecture</h2>
+<pre>
+Telegram message
+    │
+    ▼
+bot.ts  handleMessage()
+    │
+    ├── buildMemoryContext()     → prepends [Memory context] block
+    ├── agentSystemPrompt?      → prepends agent CLAUDE.md (for non-main agents)
+    │
+    ▼
+agent.ts  runAgent()
+    │
+    ├── loads MCP servers and scrubbed provider env
+    ├── resolves provider-prefixed session ids
+    ├── maps Claude model/effort/thinking options
+    ▼
+EngineFactory.forProvider(provider)
+    │
+    ├── ClaudeSdkEngineAdapter
+    │   └── @anthropic-ai/claude-agent-sdk query()
+    │       └── spawns `claude` CLI subprocess
+    │
+    └── AcpEngineAdapter
+        ├── opencode → `opencode acp`
+        ├── gemini   → `gemini --acp`
+        ├── codex    → `codex-acp`
+        └── acp      → custom command + args
+    │
+    ▼
+Normalized AgentEngineEvent stream:
+    ├── session
+    ├── text_delta
+    ├── progress
+    ├── usage
+    ├── compact
+    ├── result
+    └── aborted
+</pre>
+<h3>Key observations</h3>
+<p>1. <strong>Provider session management is opaque</strong>: Claude Code and ACP providers manage</p>
+<p>their own session state. ClaudeClaw stores the provider session id string in</p>
+<p>SQLite and prefixes it with the provider type before persistence so switching</p>
+<p>providers starts/resumes the correct provider namespace.</p>
+<p>2. <strong>Tool execution remains provider-owned</strong>: ClaudeClaw receives normalized</p>
+<p>progress events but does not execute provider tools itself. Claude Code and</p>
+<p>ACP providers own their tool loops, permissions, and low-level event formats.</p>
+<p>3. <strong>Auth is delegated</strong>: Claude Code reads OAuth from <code>~/.claude/</code> or uses</p>
+<p>explicit Claude credentials. ACP providers read their own auth/config files.</p>
+<p>ClaudeClaw does not store OpenCode, Gemini, Codex, or custom ACP API keys.</p>
+<p>4. <strong>System prompt loading varies by provider</strong>: Claude Code loads CLAUDE.md,</p>
+<p>skills, and MCP settings through the Agent SDK <code>settingSources</code> path. ACP</p>
+<p>providers receive cwd, MCP settings, model, thinking, and session config through</p>
+<p>ACP where supported.</p>
+<p>---</p>
+<h2>Proposed Architecture</h2>
+<pre>
+Telegram message
+    │
+    ▼
+bot.ts  handleMessage()
+    │
+    ├── buildMemoryContext()
+    │
+    ▼
+agent.ts  runAgent()
+    │
+    ├── engineFactory(ENGINE config)
+    │   ├── ENGINE=cli  →  CliEngine  (current behavior, wraps query())
+    │   └── ENGINE=sdk  →  SdkEngine  (new, direct API)
+    │
+    ▼
+engine.invoke(message, options)
+    │
+    ├── [CliEngine path — unchanged]
+    │   └── query() → subprocess → events
+    │
+    └── [SdkEngine path — new]
+        ├── loads system prompt (CLAUDE.md + skills + memory)
+        ├── appends user message to session history
+        ├── calls Anthropic Messages API directly
+        ├── if response contains tool_use blocks:
+        │   ├── executes tools in-process
+        │   ├── appends tool_results
+        │   └── loops (calls API again)
+        ├── yields EngineEvents throughout
+        └── persists session history to SQLite
+</pre>
+<p>---</p>
+<h2>Design</h2>
+<h3>Engine Interface</h3>
+<pre>
+// src/engines/engine.ts
+
+export interface EngineOptions {
+  /** Session ID to resume, or undefined for new session */
+  sessionId?: string;
+  /** Working directory for tool execution (Bash, file operations) */
+  cwd: string;
+  /** System prompt (CLAUDE.md content, memory context, etc.) */
+  systemPrompt?: string;
+  /** Model to use (e.g., &#x27;claude-opus-4-6&#x27;, &#x27;claude-sonnet-4-5&#x27;) */
+  model?: string;
+  /** AbortController for cancellation */
+  abortController?: AbortController;
+  /** Environment variables to pass to Bash tool */
+  env?: Record&lt;string, string&gt;;
+}
+
+export type EngineEvent =
+  | { type: &#x27;init&#x27;; sessionId: string }
+  | { type: &#x27;progress&#x27;; tool: string; description: string }
+  | { type: &#x27;assistant_text&#x27;; text: string }
+  | { type: &#x27;compact&#x27; }
+  | { type: &#x27;result&#x27;; text: string; usage: EngineUsageInfo }
+  | { type: &#x27;error&#x27;; error: Error };
+
+export interface EngineUsageInfo {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadInputTokens: number;
+  totalCostUsd: number;
+  didCompact: boolean;
+  preCompactTokens: number | null;
+  lastCallCacheRead: number;
+  lastCallInputTokens: number;
+}
+
+export interface Engine {
+  /**
+   * Run a single user message through the engine.
+   * Yields events as the engine processes the message (tool use, streaming, etc.).
+   * The final event is always &#x27;result&#x27; or &#x27;error&#x27;.
+   */
+  invoke(message: string, options: EngineOptions): AsyncIterable&lt;EngineEvent&gt;;
+}
+</pre>
+<h3>CliEngine (wraps current code)</h3>
+<pre>
+// src/engines/cli-engine.ts — ~100 lines
+
+import { query } from &#x27;@anthropic-ai/claude-agent-sdk&#x27;;
+import { Engine, EngineEvent, EngineOptions } from &#x27;./engine.js&#x27;;
+
+export class CliEngine implements Engine {
+  async *invoke(message: string, options: EngineOptions): AsyncIterable&lt;EngineEvent&gt; {
+    // Move the current agent.ts query() logic here.
+    // The singleTurn() generator, event mapping, and usage tracking
+    // all transfer directly.
+    //
+    // Maps SDK events to EngineEvents:
+    //   system/init         → { type: &#x27;init&#x27;, sessionId }
+    //   system/compact      → { type: &#x27;compact&#x27; }
+    //   tool_progress       → { type: &#x27;progress&#x27;, tool, description }
+    //   assistant           → (internal: track per-call usage)
+    //   result              → { type: &#x27;result&#x27;, text, usage }
+  }
+}
+</pre>
+<p>This is a straightforward extraction of the current <code>runAgent()</code> body into a class.</p>
+<p>The <code>runAgent()</code> function in <code>agent.ts</code> becomes a thin wrapper that:</p>
+<p>1. Selects the engine based on config</p>
+<p>2. Sets up the typing interval</p>
+<p>3. Iterates over <code>engine.invoke()</code> events</p>
+<p>4. Returns <code>AgentResult</code></p>
+<h3>SdkEngine (new)</h3>
+<pre>
+// src/engines/sdk-engine.ts — ~200 lines (core) + tools
+
+import Anthropic from &#x27;@anthropic-ai/sdk&#x27;;
+import { Engine, EngineEvent, EngineOptions, EngineUsageInfo } from &#x27;./engine.js&#x27;;
+import { SessionStore } from &#x27;./session-store.js&#x27;;
+import { executeTools } from &#x27;./tools/index.js&#x27;;
+
+export class SdkEngine implements Engine {
+  private client: Anthropic;
+  private sessionStore: SessionStore;
+
+  constructor(apiKey: string) {
+    this.client = new Anthropic({ apiKey });
+    this.sessionStore = new SessionStore();
+  }
+
+  async *invoke(message: string, options: EngineOptions): AsyncIterable&lt;EngineEvent&gt; {
+    // 1. Load or create session
+    const session = options.sessionId
+      ? this.sessionStore.load(options.sessionId)
+      : this.sessionStore.create();
+
+    yield { type: &#x27;init&#x27;, sessionId: session.id };
+
+    // 2. Build messages array
+    session.messages.push({ role: &#x27;user&#x27;, content: message });
+
+    // 3. Build system prompt
+    const systemPrompt = this.buildSystemPrompt(options);
+
+    // 4. Agentic loop
+    let totalUsage = { input: 0, output: 0, cacheRead: 0 };
+    let lastCallInput = 0;
+    let lastCallCacheRead = 0;
+    let loopCount = 0;
+    const MAX_LOOPS = 25; // safety: prevent infinite tool-use loops
+
+    while (loopCount &lt; MAX_LOOPS) {
+      loopCount++;
+
+      const response = await this.client.messages.create({
+        model: options.model ?? &#x27;claude-opus-4-6&#x27;,
+        max_tokens: 16384,
+        system: systemPrompt,
+        messages: session.messages,
+        tools: this.getToolDefinitions(),
+      });
+
+      // Track usage
+      totalUsage.input += response.usage.input_tokens;
+      totalUsage.output += response.usage.output_tokens;
+      totalUsage.cacheRead += response.usage.cache_read_input_tokens ?? 0;
+      lastCallInput = response.usage.input_tokens;
+      lastCallCacheRead = response.usage.cache_read_input_tokens ?? 0;
+
+      // Append assistant response to history
+      session.messages.push({ role: &#x27;assistant&#x27;, content: response.content });
+
+      // Check stop reason
+      if (response.stop_reason === &#x27;end_turn&#x27;) {
+        // Extract final text
+        const textBlocks = response.content.filter(b =&gt; b.type === &#x27;text&#x27;);
+        const resultText = textBlocks.map(b =&gt; b.text).join(&#x27;\n&#x27;);
+
+        // Persist session
+        this.sessionStore.save(session);
+
+        yield {
+          type: &#x27;result&#x27;,
+          text: resultText,
+          usage: {
+            inputTokens: totalUsage.input,
+            outputTokens: totalUsage.output,
+            cacheReadInputTokens: totalUsage.cacheRead,
+            totalCostUsd: this.estimateCost(totalUsage, options.model),
+            didCompact: false,
+            preCompactTokens: null,
+            lastCallCacheRead,
+            lastCallInputTokens: lastCallInput,
+          },
+        };
+        return;
+      }
+
+      if (response.stop_reason === &#x27;tool_use&#x27;) {
+        // Execute tools and collect results
+        const toolUseBlocks = response.content.filter(b =&gt; b.type === &#x27;tool_use&#x27;);
+        const toolResults = [];
+
+        for (const toolUse of toolUseBlocks) {
+          yield { type: &#x27;progress&#x27;, tool: toolUse.name, description: toolUse.name };
+
+          const result = await executeTools(toolUse.name, toolUse.input, {
+            cwd: options.cwd,
+            env: options.env,
+            abortSignal: options.abortController?.signal,
+          });
+
+          toolResults.push({
+            type: &#x27;tool_result&#x27; as const,
+            tool_use_id: toolUse.id,
+            content: result.output,
+            is_error: result.isError,
+          });
+        }
+
+        // Append tool results to history
+        session.messages.push({ role: &#x27;user&#x27;, content: toolResults });
+
+        // Continue the loop (next API call with tool results)
+        continue;
+      }
+
+      // Unexpected stop reason
+      break;
+    }
+  }
+}
+</pre>
+<h3>Tool Execution</h3>
+<p>The SdkEngine needs to implement tool execution for the tools Claude will request.</p>
+<p>These are split into tiers based on priority and complexity.</p>
+<p>#### Tier 1 — Core (Phase 3, ~200 lines)</p>
+<table>
+<tr><th>Tool</th><th>Implementation</th><th>Notes</th></tr>
+<tr><th>**Bash**</th><th>`child_process.execFile()` with timeout, cwd, env</th><th>Must respect `options.cwd`; timeout 120s default</th></tr>
+<tr><th>**Read**</th><th>`fs.readFileSync()` with line offset/limit</th><th>Map line numbers like `cat -n`</th></tr>
+<tr><th>**Write**</th><th>`fs.writeFileSync()`</th><th>Create parent dirs if needed</th></tr>
+<tr><th>**Edit**</th><th>String replacement in file</th><th>`old_string` → `new_string`, fail if not unique</th></tr>
+</table>
+<pre>
+// src/engines/tools/bash.ts — ~40 lines
+import { execFile } from &#x27;child_process&#x27;;
+
+export async function executeBash(
+  input: { command: string; timeout?: number },
+  opts: { cwd: string; env?: Record&lt;string, string&gt;; abortSignal?: AbortSignal },
+): Promise&lt;{ output: string; isError: boolean }&gt; {
+  return new Promise((resolve) =&gt; {
+    const timeout = input.timeout ?? 120_000;
+    const child = execFile(
+      &#x27;/bin/bash&#x27;,
+      [&#x27;-c&#x27;, input.command],
+      { cwd: opts.cwd, env: { ...process.env, ...opts.env }, timeout, maxBuffer: 1024 * 1024 },
+      (err, stdout, stderr) =&gt; {
+        if (err) {
+          resolve({ output: `${stderr}\n${err.message}`.trim(), isError: true });
+        } else {
+          resolve({ output: stdout + (stderr ? `\n${stderr}` : &#x27;&#x27;), isError: false });
+        }
+      },
+    );
+    opts.abortSignal?.addEventListener(&#x27;abort&#x27;, () =&gt; child.kill(&#x27;SIGTERM&#x27;));
+  });
+}
+</pre>
+<p>#### Tier 2 — Search (Phase 4, ~100 lines)</p>
+<table>
+<tr><th>Tool</th><th>Implementation</th><th>Notes</th></tr>
+<tr><th>**Glob**</th><th>`node:fs` recursive readdir with minimatch</th><th>Or shell out to `find`</th></tr>
+<tr><th>**Grep**</th><th>Shell out to `rg` (ripgrep)</th><th>Assume `rg` is installed (it ships with Claude Code)</th></tr>
+<tr><th>**WebSearch**</th><th>HTTP call to search API</th><th>Optional; may use a simple provider or skip</th></tr>
+<tr><th>**WebFetch**</th><th>`fetch()` with HTML-to-text</th><th>Strip tags, respect timeout</th></tr>
+</table>
+<p>#### Not supported initially</p>
+<table>
+<tr><th>Tool</th><th>Why deferred</th></tr>
+<tr><th>**Agent** (sub-agents)</th><th>Requires recursive engine invocation + task tracking. Major complexity.</th></tr>
+<tr><th>**MCP tools** (`mcp__*`)</th><th>Requires MCP server lifecycle management (start, connect, schema discovery). The CLI handles this automatically.</th></tr>
+<tr><th>**NotebookEdit**</th><th>Niche; Jupyter notebook cell manipulation. Low priority.</th></tr>
+<tr><th>**AskUserQuestion**</th><th>Requires Telegram callback flow. Can be added later.</th></tr>
+<tr><th>**ToolSearch**</th><th>Deferred tool discovery — CLI-specific feature.</th></tr>
+</table>
+<h3>Tool Schema Definition</h3>
+<p>The SdkEngine must pass tool schemas to the Anthropic API. These match the Claude Code</p>
+<p>tool specifications:</p>
+<pre>
+// src/engines/tools/schemas.ts
+
+export const TOOL_SCHEMAS: Anthropic.Tool[] = [
+  {
+    name: &#x27;Bash&#x27;,
+    description: &#x27;Execute a bash command and return its output.&#x27;,
+    input_schema: {
+      type: &#x27;object&#x27;,
+      properties: {
+        command: { type: &#x27;string&#x27;, description: &#x27;The bash command to execute&#x27; },
+        timeout: { type: &#x27;number&#x27;, description: &#x27;Timeout in milliseconds (default 120000)&#x27; },
+      },
+      required: [&#x27;command&#x27;],
+    },
+  },
+  {
+    name: &#x27;Read&#x27;,
+    description: &#x27;Read a file from the filesystem.&#x27;,
+    input_schema: {
+      type: &#x27;object&#x27;,
+      properties: {
+        file_path: { type: &#x27;string&#x27;, description: &#x27;Absolute path to the file&#x27; },
+        offset: { type: &#x27;number&#x27;, description: &#x27;Line number to start reading from&#x27; },
+        limit: { type: &#x27;number&#x27;, description: &#x27;Number of lines to read&#x27; },
+      },
+      required: [&#x27;file_path&#x27;],
+    },
+  },
+  // ... Write, Edit, Glob, Grep
+];
+</pre>
+<h3>Session Management</h3>
+<p>The CLI engine manages sessions opaquely — ClaudeClaw only stores the session ID.</p>
+<p>The SdkEngine must manage conversation history explicitly.</p>
+<pre>
+// src/engines/session-store.ts — ~80 lines
+
+import { randomUUID } from &#x27;crypto&#x27;;
+import Database from &#x27;better-sqlite3&#x27;;
+
+export interface Session {
+  id: string;
+  messages: Anthropic.MessageParam[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export class SessionStore {
+  private db: Database.Database;
+
+  constructor(dbPath?: string) {
+    // Uses a separate DB file to avoid schema conflicts with the main claudeclaw.db.
+    // Alternatively, could add a table to the main DB.
+    this.db = new Database(dbPath ?? &#x27;store/sdk-sessions.db&#x27;);
+    this.db.pragma(&#x27;journal_mode = WAL&#x27;);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS sdk_sessions (
+        id         TEXT PRIMARY KEY,
+        messages   TEXT NOT NULL,  -- JSON-serialized Anthropic.MessageParam[]
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    `);
+  }
+
+  create(): Session {
+    return {
+      id: `sdk-${randomUUID()}`,
+      messages: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  }
+
+  load(sessionId: string): Session {
+    const row = this.db
+      .prepare(&#x27;SELECT * FROM sdk_sessions WHERE id = ?&#x27;)
+      .get(sessionId) as { id: string; messages: string; created_at: number; updated_at: number } | undefined;
+
+    if (!row) return this.create(); // session expired or not found — start fresh
+
+    return {
+      id: row.id,
+      messages: JSON.parse(row.messages),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  save(session: Session): void {
+    session.updatedAt = Date.now();
+    this.db.prepare(`
+      INSERT OR REPLACE INTO sdk_sessions (id, messages, created_at, updated_at)
+      VALUES (?, ?, ?, ?)
+    `).run(session.id, JSON.stringify(session.messages), session.createdAt, session.updatedAt);
+  }
+
+  /** Remove sessions older than maxAge (milliseconds). Default: 7 days. */
+  prune(maxAge = 7 * 24 * 60 * 60 * 1000): void {
+    const cutoff = Date.now() - maxAge;
+    this.db.prepare(&#x27;DELETE FROM sdk_sessions WHERE updated_at &lt; ?&#x27;).run(cutoff);
+  }
+}
+</pre>
+<h3>Context Compaction</h3>
+<p>The CLI auto-compacts when the context window fills up. The SdkEngine must handle this</p>
+<p>explicitly. Strategy:</p>
+<p>1. After each API call, check <code>lastCallInputTokens</code> against <code>CONTEXT_LIMIT</code>.</p>
+<p>2. If > 80% full, trigger compaction:</p>
+<ul>
+<li>Send a special message asking Claude to summarize the conversation so far.</li>
+<li>Replace the message history with: <code>[system summary] + last 2 user/assistant pairs</code>.</li>
+<li>Yield a <code>{ type: 'compact' }</code> event so the bot can warn the user.</li>
+</ul>
+<p>3. This is simpler than the CLI's approach but sufficient for personal use.</p>
+<h3>System Prompt Construction</h3>
+<p>The CLI loads CLAUDE.md automatically from <code>cwd</code> via <code>settingSources</code>. The SdkEngine</p>
+<p>must construct the system prompt explicitly:</p>
+<pre>
+private buildSystemPrompt(options: EngineOptions): string {
+  const parts: string[] = [];
+
+  // 1. CLAUDE.md from cwd (same as CLI behavior)
+  const claudeMdPath = path.join(options.cwd, &#x27;CLAUDE.md&#x27;);
+  if (fs.existsSync(claudeMdPath)) {
+    parts.push(fs.readFileSync(claudeMdPath, &#x27;utf-8&#x27;));
+  }
+
+  // 2. Agent-specific system prompt (from agentSystemPrompt config)
+  if (options.systemPrompt) {
+    parts.push(options.systemPrompt);
+  }
+
+  // 3. Global user instructions (~/.claude/CLAUDE.md)
+  const userClaudeMd = path.join(os.homedir(), &#x27;.claude&#x27;, &#x27;CLAUDE.md&#x27;);
+  if (fs.existsSync(userClaudeMd)) {
+    parts.push(fs.readFileSync(userClaudeMd, &#x27;utf-8&#x27;));
+  }
+
+  // 4. Today&#x27;s date (Claude Code injects this)
+  parts.push(`Current date: ${new Date().toISOString().split(&#x27;T&#x27;)[0]}`);
+
+  return parts.join(&#x27;\n\n---\n\n&#x27;);
+}
+</pre>
+<p>Note: Skills from <code>~/.claude/skills/</code> are NOT loaded automatically. The CLI discovers</p>
+<p>and injects skill content based on context. For the SdkEngine, skills would need to be</p>
+<p>loaded statically or discovered via a different mechanism. This is an explicit trade-off.</p>
+<h3>Configuration</h3>
+<pre>
+# .env additions
+
+# Engine backend: &quot;cli&quot; (default, spawns claude subprocess) or &quot;sdk&quot; (direct API)
+ENGINE=cli
+
+# Required for ENGINE=sdk (not needed for ENGINE=cli with OAuth)
+# ANTHROPIC_API_KEY=sk-ant-...
+
+# Model for SDK engine (CLI uses its own model selection)
+# SDK_MODEL=claude-opus-4-6
+
+# Max tool-use loops per turn (safety limit)
+# SDK_MAX_TOOL_LOOPS=25
+</pre>
+<pre>
+// Addition to src/config.ts
+
+export const ENGINE = (
+  process.env.ENGINE || envConfig.ENGINE || &#x27;cli&#x27;
+).toLowerCase() as &#x27;cli&#x27; | &#x27;sdk&#x27;;
+
+export const SDK_MODEL =
+  process.env.SDK_MODEL || envConfig.SDK_MODEL || &#x27;claude-opus-4-6&#x27;;
+
+export const SDK_MAX_TOOL_LOOPS = parseInt(
+  process.env.SDK_MAX_TOOL_LOOPS || envConfig.SDK_MAX_TOOL_LOOPS || &#x27;25&#x27;,
+  10,
+);
+</pre>
+<p>---</p>
+<h2>Trade-offs</h2>
+<h3>Advantages</h3>
+<table>
+<tr><th>#</th><th>Advantage</th><th>Impact</th></tr>
+<tr><th>1</th><th>**No subprocess overhead**</th><th>2-5s faster per turn; no fork/exec cost</th></tr>
+<tr><th>2</th><th>**Direct API control**</th><th>Streaming, prompt caching breakpoints, model routing</th></tr>
+<tr><th>3</th><th>**Per-call cost visibility**</th><th>Exact token counts from each `messages.create()`</th></tr>
+<tr><th>4</th><th>**Testable**</th><th>Mock `@anthropic-ai/sdk` in unit tests; test tool loop in isolation</th></tr>
+<tr><th>5</th><th>**No CLI binary dependency**</th><th>Deploy without `claude` installed; lighter Docker images</th></tr>
+<tr><th>6</th><th>**In-process tool access**</th><th>Tools can call `db.ts` functions directly, read ClaudeClaw state</th></tr>
+</table>
+<h3>Disadvantages</h3>
+<table>
+<tr><th>#</th><th>Disadvantage</th><th>Mitigation</th></tr>
+<tr><th>1</th><th>**Must implement tool execution loop (~200 lines)**</th><th>Well-scoped; each tool is 20-40 lines</th></tr>
+<tr><th>2</th><th>**No MCP server support**</th><th>Keep CLI engine as default; MCP users stay on CLI</th></tr>
+<tr><th>3</th><th>**No automatic skills/CLAUDE.md loading**</th><th>Load explicitly in `buildSystemPrompt()`</th></tr>
+<tr><th>4</th><th>**Session persistence is our responsibility**</th><th>SQLite store; same pattern as existing `sessions` table</th></tr>
+<tr><th>5</th><th>**Tool sandbox differs from CLI**</th><th>Bash runs as same user (already true for CLI with `bypassPermissions`)</th></tr>
+<tr><th>6</th><th>**No sub-agent support**</th><th>Sub-agents are a V3 feature used by RC2; can be added in a future phase</th></tr>
+<tr><th>7</th><th>**Requires ANTHROPIC_API_KEY**</th><th>Cannot use OAuth/Max plan; pay-per-token only</th></tr>
+<tr><th>8</th><th>**Context compaction is simpler**</th><th>CLI has sophisticated compaction; SDK version is basic but sufficient</th></tr>
+</table>
+<h3>Risk assessment</h3>
+<p><strong>Low risk</strong>: The CLI engine remains the default and is untouched. The SdkEngine is</p>
+<p>opt-in via <code>ENGINE=sdk</code>. Users who don't set this config see zero behavior change.</p>
+<p><strong>Medium risk</strong>: Tool execution security. The CLI has built-in sandboxing that we bypass</p>
+<p>with <code>permissionMode: 'bypassPermissions'</code>. The SdkEngine runs tools with the same</p>
+<p>privilege level (same user, same filesystem), but without the CLI's safety checks.</p>
+<p>Since ClaudeClaw is a personal bot on a trusted machine with <code>ALLOWED_CHAT_ID</code> filtering,</p>
+<p>this is acceptable. Document the security model clearly.</p>
+<p>---</p>
+<h2>Implementation Plan</h2>
+<h3>Phase 1: Engine Interface + CliEngine Wrapper (~100 lines)</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li><code>src/engines/engine.ts</code> — Interface definitions (<code>Engine</code>, <code>EngineEvent</code>, <code>EngineOptions</code>, <code>EngineUsageInfo</code>)</li>
+<li><code>src/engines/cli-engine.ts</code> — Wraps current <code>agent.ts</code> <code>query()</code> logic in <code>CliEngine</code> class</li>
+<li><code>src/agent.ts</code> — Refactor <code>runAgent()</code> to use <code>Engine.invoke()</code></li>
+<li><code>src/config.ts</code> — Add <code>ENGINE</code> config</li>
+</ul>
+<p><strong>Acceptance criteria:</strong></p>
+<ul>
+<li>Existing CLI behavior is 100% preserved</li>
+<li><code>ENGINE=cli</code> (default) works identically to current code</li>
+<li>All existing tests pass</li>
+</ul>
+<h3>Phase 2: Basic SdkEngine — Text Only (~100 lines)</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li><code>src/engines/sdk-engine.ts</code> — <code>SdkEngine</code> class with <code>invoke()</code>, no tool support</li>
+<li><code>src/engines/session-store.ts</code> — SQLite session persistence</li>
+</ul>
+<p><strong>Acceptance criteria:</strong></p>
+<ul>
+<li><code>ENGINE=sdk</code> with <code>ANTHROPIC_API_KEY</code> responds to simple text messages</li>
+<li>Session persistence works (multi-turn conversation)</li>
+<li>Token usage is reported accurately</li>
+<li>No tool use (Claude cannot execute tools yet — it just answers from its training)</li>
+</ul>
+<h3>Phase 3: Tool Execution — Core Tools (~200 lines)</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li><code>src/engines/tools/index.ts</code> — Tool router (<code>executeTools()</code>)</li>
+<li><code>src/engines/tools/schemas.ts</code> — Tool schema definitions for the API</li>
+<li><code>src/engines/tools/bash.ts</code> — Bash execution</li>
+<li><code>src/engines/tools/read.ts</code> — File reading with line numbers</li>
+<li><code>src/engines/tools/write.ts</code> — File writing</li>
+<li><code>src/engines/tools/edit.ts</code> — String replacement editing</li>
+</ul>
+<p><strong>Acceptance criteria:</strong></p>
+<ul>
+<li>Claude can read, write, edit files and run bash commands</li>
+<li>Tool execution loop works (API call → tool_use → execute → tool_result → API call)</li>
+<li>Abort controller cancels in-progress tool execution</li>
+<li>Tool errors are reported back to Claude as <code>is_error: true</code></li>
+</ul>
+<h3>Phase 4: Search Tools + Web (~100 lines)</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li><code>src/engines/tools/glob.ts</code> — File pattern matching</li>
+<li><code>src/engines/tools/grep.ts</code> — Content search (shells out to <code>rg</code>)</li>
+<li><code>src/engines/tools/web.ts</code> — WebFetch (HTTP + HTML-to-text)</li>
+</ul>
+<p><strong>Acceptance criteria:</strong></p>
+<ul>
+<li>Claude can search codebases using Glob and Grep</li>
+<li>Claude can fetch web pages</li>
+<li>Tool schemas match Claude Code's expectations</li>
+</ul>
+<h3>Phase 5: Session Persistence + Context Compaction (~100 lines)</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li><code>src/engines/sdk-engine.ts</code> — Add compaction logic</li>
+<li><code>src/engines/session-store.ts</code> — Add pruning, session metadata</li>
+</ul>
+<p><strong>Acceptance criteria:</strong></p>
+<ul>
+<li>Sessions survive process restarts</li>
+<li>Old sessions are pruned (7-day default)</li>
+<li>Context compaction triggers at 80% of <code>CONTEXT_LIMIT</code></li>
+<li>Compaction events surface to Telegram as warnings</li>
+</ul>
+<p>---</p>
+<h2>Files to Create/Modify</h2>
+<h3>New files</h3>
+<table>
+<tr><th>File</th><th>Phase</th><th>Lines</th><th>Description</th></tr>
+<tr><th>`src/engines/engine.ts`</th><th>1</th><th>~40</th><th>Interface definitions</th></tr>
+<tr><th>`src/engines/cli-engine.ts`</th><th>1</th><th>~100</th><th>Wraps current `query()` logic</th></tr>
+<tr><th>`src/engines/sdk-engine.ts`</th><th>2-5</th><th>~250</th><th>Direct API engine</th></tr>
+<tr><th>`src/engines/session-store.ts`</th><th>2</th><th>~80</th><th>SQLite session persistence</th></tr>
+<tr><th>`src/engines/tools/index.ts`</th><th>3</th><th>~30</th><th>Tool router</th></tr>
+<tr><th>`src/engines/tools/schemas.ts`</th><th>3</th><th>~80</th><th>Tool schema definitions</th></tr>
+<tr><th>`src/engines/tools/bash.ts`</th><th>3</th><th>~40</th><th>Bash execution</th></tr>
+<tr><th>`src/engines/tools/read.ts`</th><th>3</th><th>~30</th><th>File reading</th></tr>
+<tr><th>`src/engines/tools/write.ts`</th><th>3</th><th>~20</th><th>File writing</th></tr>
+<tr><th>`src/engines/tools/edit.ts`</th><th>3</th><th>~30</th><th>String replacement</th></tr>
+<tr><th>`src/engines/tools/glob.ts`</th><th>4</th><th>~30</th><th>File pattern matching</th></tr>
+<tr><th>`src/engines/tools/grep.ts`</th><th>4</th><th>~30</th><th>Content search via `rg`</th></tr>
+<tr><th>`src/engines/tools/web.ts`</th><th>4</th><th>~40</th><th>WebFetch</th></tr>
+</table>
+<h3>Modified files</h3>
+<table>
+<tr><th>File</th><th>Phase</th><th>Changes</th></tr>
+<tr><th>`src/agent.ts`</th><th>1</th><th>Refactor `runAgent()` to delegate to `Engine.invoke()`</th></tr>
+<tr><th>`src/config.ts`</th><th>1</th><th>Add `ENGINE`, `SDK_MODEL`, `SDK_MAX_TOOL_LOOPS`</th></tr>
+<tr><th>`.env.example`</th><th>1</th><th>Add `ENGINE` option and documentation</th></tr>
+<tr><th>`package.json`</th><th>2</th><th>Add `@anthropic-ai/sdk` dependency</th></tr>
+</table>
+<h3>Total: ~600 lines new code, ~50 lines modified</h3>
+<p>---</p>
+<h2>Open Questions</h2>
+<h3>1. Should SdkEngine support MCP servers?</h3>
+<p><strong>Current lean: No (not in initial implementation).</strong></p>
+<p>MCP support requires: server discovery, process lifecycle management, schema introspection,</p>
+<p>and dynamic tool registration. The CLI handles all of this. Adding MCP to SdkEngine</p>
+<p>would add ~300-500 lines and significant complexity. Users who need MCP (e.g., Google</p>
+<p>Workspace, filesystem tools) should use <code>ENGINE=cli</code>.</p>
+<p>Future option: support a subset — e.g., MCP servers defined in a ClaudeClaw config file</p>
+<p>(not the CLI's settings), started on-demand with a simple lifecycle.</p>
+<h3>2. How to handle tool sandboxing?</h3>
+<p><strong>Current lean: Same trust model as CLI with <code>bypassPermissions</code>.</strong></p>
+<p>ClaudeClaw already disables the CLI's permission system (<code>permissionMode: 'bypassPermissions'</code>).</p>
+<p>The SdkEngine would run tools with the same user privileges. Bash commands run as the</p>
+<p>ClaudeClaw process user. File operations have full filesystem access.</p>
+<p>For safety, the SdkEngine should:</p>
+<ul>
+<li>Enforce <code>cwd</code> for relative path resolution</li>
+<li>Timeout Bash commands (120s default)</li>
+<li>Limit Bash output buffer (1MB)</li>
+<li>Respect <code>AbortController</code> for cancellation</li>
+<li>Log all tool executions for audit</li>
+</ul>
+<h3>3. Should both engines share the same session format?</h3>
+<p><strong>Current lean: No — separate session stores.</strong></p>
+<p>CLI sessions are opaque filesystem-based sessions managed by the <code>claude</code> binary.</p>
+<p>SDK sessions are JSON-serialized message arrays in SQLite. They are fundamentally</p>
+<p>different formats. The <code>sessions</code> table in <code>claudeclaw.db</code> stores the session ID</p>
+<p>for either engine — the ID format distinguishes them (<code>sdk-</code> prefix for SdkEngine).</p>
+<p>This means <code>/newchat</code> works the same way: clear the session ID from the <code>sessions</code></p>
+<p>table, and the next message starts fresh regardless of engine.</p>
+<h3>4. How to migrate existing CLI sessions to SDK format?</h3>
+<p><strong>Current lean: Don't migrate. Start fresh.</strong></p>
+<p>CLI sessions contain internal state (tool history, compaction markers, etc.) that</p>
+<p>doesn't map cleanly to the SDK's message format. When switching <code>ENGINE=cli</code> to</p>
+<p><code>ENGINE=sdk</code>, existing sessions simply won't be found (different ID prefix), and</p>
+<p>a new session starts automatically. The conversation_log in SQLite provides</p>
+<p>historical context via the memory system.</p>
+<h3>5. Should we support streaming responses to Telegram during tool execution?</h3>
+<p><strong>Current lean: Not in initial implementation. Add in a follow-up.</strong></p>
+<p>Streaming partial text to Telegram while Claude is mid-response would improve UX</p>
+<p>for long answers. The Anthropic SDK supports streaming via <code>client.messages.stream()</code>.</p>
+<p>However, Telegram's <code>editMessageText</code> API has rate limits (~30 edits/second) and</p>
+<p>the current architecture sends one final message. Streaming would require:</p>
+<ul>
+<li>Accumulating text chunks</li>
+<li>Debounced message edits (every 1-2 seconds)</li>
+<li>Handling tool-use interruptions mid-stream</li>
+</ul>
+<p>This is valuable but orthogonal to the engine abstraction. It can be added to</p>
+<p>SdkEngine after the base implementation is stable.</p>
+<h3>6. Cost: SdkEngine requires ANTHROPIC_API_KEY</h3>
+<p><strong>This is a hard constraint.</strong> The CLI engine can use OAuth (Claude Max plan — included</p>
+<p>in subscription, no per-token cost). The SdkEngine calls the API directly and requires</p>
+<p>an <code>ANTHROPIC_API_KEY</code> with pay-per-token billing.</p>
+<p>For users on a Max plan, the CLI engine remains more cost-effective. The SdkEngine</p>
+<p>is best suited for:</p>
+<ul>
+<li>Users with API access who want lower latency</li>
+<li>Development/testing environments</li>
+<li>Deployments without the <code>claude</code> CLI installed</li>
+<li>Scenarios where MCP is not needed</li>
+</ul>
+<p>---</p>
+<h2>Alternatives Considered</h2>
+<h3>1. SDK-only (drop CLI engine entirely)</h3>
+<p><strong>Rejected.</strong> Too risky. The CLI engine provides MCP support, automatic skills loading,</p>
+<p>sub-agent orchestration, and battle-tested tool execution. Dropping it would break</p>
+<p>existing workflows. The dual-engine approach lets users choose based on their needs.</p>
+<h3>2. HTTP proxy — run CLI as a persistent HTTP server</h3>
+<p>Run the <code>claude</code> CLI in server mode, call it via HTTP from ClaudeClaw.</p>
+<p><strong>Rejected.</strong> The <code>claude</code> CLI doesn't have a server mode. We'd need to build a</p>
+<p>wrapper that keeps a <code>claude</code> process alive and proxies requests — adding complexity</p>
+<p>without solving the subprocess problem (we'd still have one long-lived subprocess).</p>
+<h3>3. Plugin/provider system with dynamic registration</h3>
+<p>Abstract engines, tools, and integrations behind a generic plugin interface.</p>
+<p><strong>Rejected.</strong> Over-engineered for just 2 backends. The <code>Engine</code> interface is sufficient</p>
+<p>abstraction. If a third backend materializes (e.g., <code>GeminiEngine</code>), the interface</p>
+<p>is simple enough to extend without a plugin framework.</p>
+<h3>4. Use Claude Agent SDK with custom tool handling</h3>
+<p>Modify the <code>query()</code> call to intercept tool execution and handle it in-process.</p>
+<p><strong>Rejected.</strong> The Claude Agent SDK is designed as a black box — it spawns the subprocess</p>
+<p>and handles tool execution internally. There's no hook to intercept tool calls. The</p>
+<p>SDK would need upstream changes to support this.</p>
+<p>---</p>
+<h2>Timeline</h2>
+<table>
+<tr><th>Phase</th><th>Scope</th><th>Effort</th><th>Dependencies</th></tr>
+<tr><th>Phase 1</th><th>Engine interface + CliEngine</th><th>~2h (1 session)</th><th>None</th></tr>
+<tr><th>Phase 2</th><th>SdkEngine text-only</th><th>~2h (1 session)</th><th>Phase 1</th></tr>
+<tr><th>Phase 3</th><th>Core tools (Bash, Read, Write, Edit)</th><th>~4h (1-2 sessions)</th><th>Phase 2</th></tr>
+<tr><th>Phase 4</th><th>Search tools (Glob, Grep, WebFetch)</th><th>~2h (1 session)</th><th>Phase 3</th></tr>
+<tr><th>Phase 5</th><th>Session persistence + compaction</th><th>~2h (1 session)</th><th>Phase 2</th></tr>
+<tr><th>Testing + docs</th><th>Unit tests, integration test, README update</th><th>~2h (1 session)</th><th>Phase 3+</th></tr>
+</table>
+<p><strong>Total: ~14h across 5-7 sessions.</strong></p>
+<p>Phases 1-2 can be merged into the main branch independently (no behavior change for</p>
+<p><code>ENGINE=cli</code> users). Phases 3-5 build on each other but each phase produces a usable</p>
+<p>(if limited) SdkEngine.</p>
+<p>---</p>
+<h2>Appendix: Cost Estimation for SdkEngine</h2>
+<p>For reference, approximate costs at Anthropic API rates (as of early 2026):</p>
+<table>
+<tr><th>Model</th><th>Input (per 1M tokens)</th><th>Output (per 1M tokens)</th><th>Cache read (per 1M)</th></tr>
+<tr><th>claude-opus-4-6</th><th>$15.00</th><th>$75.00</th><th>$1.50</th></tr>
+<tr><th>claude-sonnet-4-5</th><th>$3.00</th><th>$15.00</th><th>$0.30</th></tr>
+<tr><th>claude-haiku-4-5</th><th>$0.80</th><th>$4.00</th><th>$0.08</th></tr>
+</table>
+<p>A typical ClaudeClaw turn with Opus (200k context, 2k output) costs ~$3.15.</p>
+<p>With prompt caching (180k cached + 20k new), it drops to ~$0.57.</p>
+<p>The SdkEngine's explicit prompt construction enables aggressive caching: the system</p>
+<p>prompt (CLAUDE.md, skills, memory) can be marked with <code>cache_control</code> breakpoints,</p>
+<p>ensuring it's cached across turns. The CLI does this automatically, but the SdkEngine</p>
+<p>can be more precise.</p>
+</div>
+<div class="rodape">ARCKHÉ AI · <a href="https://linnoff88-dev.github.io/arckhe-claudeclaw-os/">arckhe-claudeclaw-os</a></div>
+</body>
+</html>
