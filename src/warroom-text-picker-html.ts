@@ -1,11 +1,11 @@
 /**
  * War Room mode picker.
  *
- * Two tiles: Voice (carckhetic meeting) and Text (group chat). Clicking
+ * Two tiles: Voice (cinematic meeting) and Text (group chat). Clicking
  * Text auto-creates a fresh meetingId via POST /api/warroom/text/new and
  * navigates to /warroom/text?meetingId=...&token=.... Clicking Voice deep
  * links to /warroom?mode=voice&token=... which the dashboard serves as the
- * existing carckhetic voice page.
+ * existing cinematic voice page.
  */
 
 function escapeHtml(s: string): string {
@@ -253,7 +253,7 @@ export function getWarRoomPickerHtml(token: string, chatId: string): string {
       <div class="tile-accent"></div>
       <div class="tile-kicker">Voice</div>
       <div class="tile-title">Voice meeting</div>
-      <div class="tile-sub">Carckhetic boardroom. Talk to agents out loud, they answer in real time. Best for brainstorms and calls you want to feel like a meeting.</div>
+      <div class="tile-sub">Cinematic boardroom. Talk to agents out loud, they answer in real time. Best for brainstorms and calls you want to feel like a meeting.</div>
       <div class="tile-spec">
         <div class="row"><span class="k">Latency</span><span>sub-second</span></div>
         <div class="row"><span class="k">Arbitration</span><span>pin an agent or hand-up auto-route</span></div>

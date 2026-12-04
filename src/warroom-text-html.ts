@@ -3018,7 +3018,7 @@ function stopElapsedTimer() {
 }
 
 // ── Warmup intro ──
-// Runs before history+SSE so the user sees a carckhetic "team assembling"
+// Runs before history+SSE so the user sees a cinematic "team assembling"
 // sequence rather than a blank loading screen. In parallel fires a real
 // backend warmup call that primes the Node SDK cache — so the first user
 // turn after this intro is noticeably faster than a cold cold-start.

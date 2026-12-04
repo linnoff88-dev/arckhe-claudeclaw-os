@@ -713,7 +713,7 @@ export function buildDashboardApp(botApi?: Api<RawApi>): Hono {
   });
 
   // War Room entry.
-  //   - ?mode=voice → serve the carckhetic legacy voice page (interactive
+  //   - ?mode=voice → serve the cinematic legacy voice page (interactive
   //     Pipecat WebSocket UI).
   //   - ?mode=picker → serve the legacy picker (kept around as an escape
   //     hatch when v2 is misbehaving).

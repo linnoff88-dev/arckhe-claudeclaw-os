@@ -1096,7 +1096,7 @@ npm run build
 npm start
 ```
 
-**Access:** Open the dashboard and click "War Room" in the navigation. The interface has a carckhetic intro, agent sidebar with click-to-pin, live mic waveform, and transcript view.
+**Access:** Open the dashboard and click "War Room" in the navigation. The interface has a cinematic intro, agent sidebar with click-to-pin, live mic waveform, and transcript view.
 
 **Modes:**
 - **Direct mode**: Talk to one pinned agent. Click a different agent card to switch.
@@ -1104,7 +1104,7 @@ npm start
 
 **Voices:** Each agent has a distinct Gemini voice (configurable via the dashboard voice settings). The voice config lives in `warroom/voices.json`.
 
-**Entrance music:** The War Room can play background music during the carckhetic intro. Upload any mp3 via the "upload" link in the War Room sidebar. The file saves to `warroom/music.mp3` (gitignored) and plays at low volume, fading out when the session connects. No music ships by default.
+**Entrance music:** The War Room can play background music during the cinematic intro. Upload any mp3 via the "upload" link in the War Room sidebar. The file saves to `warroom/music.mp3` (gitignored) and plays at low volume, fading out when the session connects. No music ships by default.
 
 **Legacy mode:** If you prefer the original stitched pipeline (Deepgram STT + Claude + Cartesia TTS), set `WARROOM_MODE=legacy` and provide `DEEPGRAM_API_KEY` + `CARTESIA_API_KEY`. This has higher latency (~10s per turn) but runs the full Claude Code stack per utterance.
 

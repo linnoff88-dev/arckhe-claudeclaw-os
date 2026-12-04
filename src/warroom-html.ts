@@ -1,6 +1,6 @@
 /**
  * War Room dashboard page.
- * Carckhetic voice meeting interface with agent team.
+ * Cinematic voice meeting interface with agent team.
  * Plays entrance music, staggered agent reveal, live transcript.
  */
 function escapeHtml(s: string): string {
@@ -30,7 +30,7 @@ export function getWarRoomHtml(token: string, chatId: string, warroomPort: numbe
     overflow: hidden;
   }
 
-  /* ── Carckhetic intro overlay ── */
+  /* ── Cinematic intro overlay ── */
   .intro-overlay {
     position: fixed;
     inset: 0;
@@ -680,7 +680,7 @@ export function getWarRoomHtml(token: string, chatId: string, warroomPort: numbe
     .header .title {
       font-size: 14px;
     }
-    /* Skip carckhetic intro on mobile for faster access */
+    /* Skip cinematic intro on mobile for faster access */
     .stage {
       display: none !important;
     }
@@ -689,7 +689,7 @@ export function getWarRoomHtml(token: string, chatId: string, warroomPort: numbe
 </head>
 <body>
 
-<!-- Carckhetic intro (click to enter, which also satisfies Chrome autoplay policy) -->
+<!-- Cinematic intro (click to enter, which also satisfies Chrome autoplay policy) -->
 <div class="intro-overlay" id="introOverlay" onclick="enterWarRoom()" style="cursor:pointer">
   <div class="intro-title">War Room</div>
   <div class="intro-line"></div>
@@ -838,7 +838,7 @@ let totalCost = 0;
 let meetingStartTime = null;
 let ws = null;
 
-// ── Carckhetic intro sequence ──
+// ── Cinematic intro sequence ──
 // Triggered by user click on the intro overlay (required for Chrome autoplay policy)
 // Stages:
 //   1. Intro title ("War Room") fades out (~1.5s)
@@ -854,7 +854,7 @@ function enterWarRoom() {
   entered = true;
 
   // Start music (user just clicked, so autoplay is allowed)
-  // Skip music on mobile (no carckhetic intro, so no time for it to play)
+  // Skip music on mobile (no cinematic intro, so no time for it to play)
   var isMobile = window.innerWidth <= 768;
   var music = document.getElementById('bgMusic');
   if (music && !isMobile) {
